@@ -157,7 +157,10 @@ export default function App() {
     const timer = setTimeout(() => {
       fetchComments(post, { signal: ctrl.signal, sort: getSettings().commentSort })
         .then((r) => {
-          if (!ctrl.signal.aborted) setThread({ postId: post.id, status: 'ok', nodes: r.nodes, error: null, format: r.format, via: r.via, flat: !!r.flat });
+          if (ctrl.signal.aborted) return;
+          setThread({ postId: post.id, status: 'ok', nodes: r.nodes, error: null, format: r.format, via: r.via, flat: !!r.flat });
+          // A thread page can carry the post's full text, which old.reddit.com listings leave out.
+          if (r.postPatch) setPosts((prev) => prev.map((p) => (p.id === post.id ? { ...p, ...r.postPatch } : p)));
         })
         .catch((err) => {
           if (!ctrl.signal.aborted) setThread({ ...NO_THREAD, postId: post.id, status: 'error', error: err.message });
@@ -265,7 +268,7 @@ export default function App() {
     ['Open post', selected
       ? `${selected.id} · replies ${thread.status}${thread.status === 'ok' ? `: ${countComments(thread.nodes)} via ${strategyLabel(thread.via)} · ${FORMAT_LABELS[thread.format] || thread.format}` : ''}`
       : 'none'],
-    ['Settings', `${settings.mode}, ${settings.timeoutMs / 1000}s timeout, formats ${['json', 'plain', 'rss'].filter((f) => settings.formats[f]).join('/') || 'none'}, ${settings.postLimit} posts per page`],
+    ['Settings', `${settings.mode}, ${settings.timeoutMs / 1000}s timeout, formats ${['html', 'json', 'plain', 'rss'].filter((f) => settings.formats[f]).join('/') || 'none'}, ${settings.postLimit} posts per page`],
     ['Reddit tab', {
       connected: `connected to ${relay.host}`,
       connecting: 'connecting…',

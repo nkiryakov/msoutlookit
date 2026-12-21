@@ -28,9 +28,9 @@ function MoreReplies({ node, onLoadMore, onOpenDebug }) {
   if (node.loading) {
     return <div className="more-replies"><span className="spinner" /> Loading replies…</div>;
   }
-  const label = node.isContinue
+  const label = node.label || (node.isContinue
     ? 'Continue this thread'
-    : `Load ${node.count} more ${node.count === 1 ? 'reply' : 'replies'}`;
+    : `Load ${node.count} more ${node.count === 1 ? 'reply' : 'replies'}`);
   return (
     <div className="more-replies">
       <button type="button" className="link-btn" onClick={() => onLoadMore(node)}>

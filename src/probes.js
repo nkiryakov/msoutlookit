@@ -1,9 +1,10 @@
 import { endGroup, startGroup } from './debugLog.js';
 import { FORMAT_LABELS, NetError, STRATEGIES, isConfigured, parseJson, parseXml, requestThroughSources, supportsFormat } from './net.js';
 import {
-  commentsUrl, listingUrl, readCommentFeed, readFeed, readListing, readThread, rssUrl, treeStats,
-  validateFeed, validateListing, validateThread,
+  commentsUrl, htmlListingUrl, htmlThreadUrl, listingUrl, readCommentFeed, readFeed, readHtmlComments, readHtmlPosts, readListing,
+  readThread, rssUrl, treeStats, validateFeed, validateListing, validateThread,
 } from './reddit.js';
+import { parseHtml, validateHtmlListing, validateHtmlThread } from './html.js';
 
 // Experiments run from the debug console. Probes space their requests out,
 // because logged-out Reddit access allows only about 10 requests a minute.
@@ -32,6 +33,9 @@ async function logged(label, url, options) {
 }
 
 function listingRequest(sub, sort, format, { limit, after }) {
+  if (format === 'html') {
+    return { url: htmlListingUrl(sub, sort, { limit, after }), parse: parseHtml, validate: validateHtmlListing, read: readHtmlPosts };
+  }
   return format === 'rss'
     ? { url: rssUrl(sub, sort, { limit, after }), parse: parseXml, validate: validateFeed, read: (d) => readFeed(d, limit) }
     : { url: listingUrl(sub, sort, { limit, after }), parse: parseJson, validate: validateListing, read: (d) => readListing(d, true) };
@@ -112,12 +116,13 @@ export async function probeCommentLimits({ post, format, limits, depth, signal, 
   for (const [i, limit] of limits.entries()) {
     if (i) await wait(GAP_MS, signal);
     const rss = format === 'rss';
-    const url = commentsUrl(post, { limit, depth, sort: 'confidence', format: rss ? 'rss' : 'json' });
+    const html = format === 'html';
+    const url = html ? htmlThreadUrl(post, { limit, depth, sort: 'confidence' }) : commentsUrl(post, { limit, depth, sort: 'confidence', format: rss ? 'rss' : 'json' });
     try {
       const res = await logged(`Probe · ${limit} replies`, url, {
-        format, parse: rss ? parseXml : parseJson, validate: rss ? validateFeed : validateThread, signal,
+        format, parse: html ? parseHtml : rss ? parseXml : parseJson, validate: html ? validateHtmlThread : rss ? validateFeed : validateThread, signal,
       });
-      const thread = rss ? readCommentFeed(res.data) : readThread(res.data, true);
+      const thread = html ? readHtmlComments(res.data, post, url) : rss ? readCommentFeed(res.data) : readThread(res.data, true);
       onRow({ limit, ...treeStats(thread.nodes), via: res.strategy, ms: res.ms });
     } catch (err) {
       if (err.type === 'aborted') throw err;

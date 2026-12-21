@@ -7,9 +7,12 @@ import { useSyncExternalStore } from 'react';
 //
 // Messages are { mso: 1, type, ... }.
 //   page -> tab: hello, ping, fetch { id, url }, cancel { id }
-//   tab -> page: ready { host }, pong { id }, result { id, ok, status, statusText, contentType, rate, text } or { id, error }
+//   tab -> page: ready { host, version }, pong { id }, result { id, ok, status, statusText, contentType, rate, text } or { id, error }
 
 const PROTOCOL = 1;
+// Bumped when the bookmarklet's code changes in a way the app depends on. Version 2 lets the tab fetch
+// www.reddit.com's /svc/shreddit/ page fragments (the next page of posts, more replies).
+export const RELAY_VERSION = 2;
 // The bookmarklet opens (or finds) the app window under this name, so a Reddit tab opened from
 // this page can find it again.
 const WINDOW_NAME = 'msoutlookit';
@@ -23,7 +26,7 @@ const PING_WAIT_MS = 800;
 
 // status: 'none' (nothing connected), 'connecting' (asked the tab that opened this page),
 // 'connected', 'lost' (was connected, then stopped answering).
-let state = { status: 'none', host: null, connectedAt: 0, error: null };
+let state = { status: 'none', host: null, version: 0, connectedAt: 0, error: null };
 let tab = null; // the Reddit window and its origin, while connected
 const listeners = new Set();
 const pending = new Map();
@@ -71,10 +74,10 @@ function sayHello() {
   });
 }
 
-function connect(source, origin, host) {
+function connect(source, origin, host, version) {
   clearInterval(helloTimer);
   tab = { source, origin };
-  setState({ status: 'connected', host, connectedAt: Date.now(), error: null });
+  setState({ status: 'connected', host, version, connectedAt: Date.now(), error: null });
 }
 
 function lose(error) {
@@ -87,7 +90,7 @@ function onMessage(e) {
   const m = e.data;
   if (!m || m.mso !== PROTOCOL || !e.source || !REDDIT_ORIGIN.test(e.origin)) return;
   if (m.type === 'ready') {
-    connect(e.source, e.origin, typeof m.host === 'string' ? m.host : new URL(e.origin).host);
+    connect(e.source, e.origin, typeof m.host === 'string' ? m.host : new URL(e.origin).host, Number(m.version) || 1);
   } else if (tab && e.source === tab.source && m.type === 'pong') {
     pongs.get(m.id)?.();
   } else if (tab && e.source === tab.source && m.type === 'result') {
@@ -238,7 +241,7 @@ function relayMain(cfg) {
     if (e.origin !== ORIGIN || !e.source || !m || m.mso !== 1) return;
     var src = e.source;
     if (m.type === 'hello') {
-      reply(src, { type: 'ready', host: location.host });
+      reply(src, { type: 'ready', host: location.host, version: cfg.version });
     } else if (m.type === 'ping') {
       reply(src, { type: 'pong', id: m.id });
     } else if (m.type === 'cancel') {
@@ -247,8 +250,8 @@ function relayMain(cfg) {
       var id = m.id;
       var u = null;
       try { u = new URL(m.url); } catch (err) { u = null; }
-      /* Only public listing and thread URLs: never account pages, inboxes or settings. */
-      if (!u || u.protocol !== 'https:' || !isReddit(u.hostname) || (u.pathname.indexOf('/r/') !== 0 && u.pathname !== '/api/morechildren.json')) {
+      /* Only public listing and thread pages and the page fragments they load: never account pages, inboxes or settings. */
+      if (!u || u.protocol !== 'https:' || !isReddit(u.hostname) || (u.pathname.indexOf('/r/') !== 0 && u.pathname.indexOf('/svc/shreddit/') !== 0 && u.pathname !== '/api/morechildren.json')) {
         reply(src, { type: 'result', id: id, error: 'The relay only fetches Reddit listing and thread URLs.' });
         return;
       }
@@ -265,7 +268,7 @@ function relayMain(cfg) {
           });
         })
         .catch(function (err) {
-          reply(src, { type: 'result', id: id, error: ctrl.signal.aborted ? 'cancelled' : 'The Reddit tab could not fetch it (' + err.message + '). RSS needs a www.reddit.com tab.' });
+          reply(src, { type: 'result', id: id, error: ctrl.signal.aborted ? 'cancelled' : 'The Reddit tab could not fetch it (' + err.message + ').' });
         })
         .then(function () { delete jobs[id]; });
     }
@@ -287,7 +290,7 @@ function relayMain(cfg) {
     return;
   }
   try { if (w.location.href === 'about:blank') w.location.href = cfg.app; } catch (err) { /* already the app */ }
-  reply(w, { type: 'ready', host: location.host });
+  reply(w, { type: 'ready', host: location.host, version: cfg.version });
   try { w.focus(); } catch (err) { /* cosmetic only */ }
   /* A page that sends Cross-Origin-Opener-Policy: same-origin cuts the link to windows it opens, and
      the window then reads as closed. Say so, instead of leaving a relay that never connects. */
@@ -310,7 +313,7 @@ const TAB_ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://ww
 const appAddress = () => `${window.location.origin}${window.location.pathname}`;
 
 function bookmarkletCode(app) {
-  const cfg = { app, name: WINDOW_NAME, title: TAB_TITLE, icon: TAB_ICON };
+  const cfg = { app, name: WINDOW_NAME, title: TAB_TITLE, icon: TAB_ICON, version: RELAY_VERSION };
   return `(${relayMain.toString()})(${JSON.stringify(cfg)})`;
 }
 

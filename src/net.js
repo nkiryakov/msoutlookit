@@ -29,6 +29,7 @@ export const STRATEGIES = [
     label: 'Reddit tab',
     detail: 'Asks a Reddit tab you connected with the bookmarklet (set up above). The tab fetches from reddit.com itself, with your login, so there is no CORS and no proxy. Needs the tab to stay open; RSS also needs it to be on www.reddit.com.',
     transport: 'relay',
+    html: true,
     build: (url) => url,
   },
   {
@@ -72,6 +73,7 @@ export const STRATEGIES = [
     label: 'Custom proxy',
     detail: 'Your own proxy. {url} is replaced with the encoded Reddit URL, {raw} with the plain URL; with neither, the encoded URL is appended.',
     transport: 'fetch',
+    html: true,
     build: (url, settings) => customUrl(url, settings.customProxy),
   },
   {
@@ -93,7 +95,7 @@ export const STRATEGIES = [
 
 export const STRATEGY = Object.fromEntries(STRATEGIES.map((s) => [s.id, s]));
 export const strategyLabel = (id) => STRATEGY[id]?.label || id || '-';
-export const FORMAT_LABELS = { json: 'JSON', plain: 'Plain JSON', rss: 'RSS' };
+export const FORMAT_LABELS = { html: 'Reddit pages', json: 'JSON', plain: 'Plain JSON', rss: 'RSS' };
 
 // ---- Source health -----------------------------------------------------------
 
@@ -150,7 +152,7 @@ try {
   lastGood = {};
 }
 export const getLastGood = () => lastGood;
-const family = (format) => (format === 'rss' ? 'rss' : 'json');
+const family = (format) => (format === 'rss' || format === 'html' ? format : 'json');
 
 function rememberGood(format, id) {
   if (lastGood[family(format)] === id) return;
@@ -167,7 +169,10 @@ export function isConfigured(id, settings = getSettings()) {
   return id !== 'custom' || !!customUrl('https://www.reddit.com/', settings.customProxy);
 }
 
+// Reddit's own pages only make sense through the Reddit tab (or your own proxy): every other source is
+// refused by Reddit or by the browser.
 export function supportsFormat(id, format) {
+  if (format === 'html') return !!STRATEGY[id]?.html;
   return !(format === 'rss' && STRATEGY[id]?.jsonOnly);
 }
 

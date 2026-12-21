@@ -44,7 +44,7 @@ function Via({ row }) {
 
 export default function LimitsTab({ folder, sort, post }) {
   const { running, error, run, stop } = useRunner();
-  const [format, setFormat] = useState('json');
+  const [format, setFormat] = useState('html');
   const [sizesText, setSizesText] = useState('25, 50, 100, 101, 250, 1000');
   const [sizeRows, setSizeRows] = useState([]);
   const [pageSize, setPageSize] = useState(100);
@@ -102,6 +102,7 @@ export default function LimitsTab({ folder, sort, post }) {
         <label className="dbg-field">
           <span>Probe using</span>
           <select value={format} onChange={(e) => setFormat(e.target.value)} disabled={!!running}>
+            <option value="html">Reddit pages</option>
             <option value="json">JSON</option>
             <option value="rss">RSS</option>
           </select>

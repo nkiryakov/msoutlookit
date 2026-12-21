@@ -56,7 +56,7 @@ export default function SourcesTab({ folder, sort, onToast }) {
     await testAllSources({
       sub: folder,
       sort,
-      formats: ['json', 'rss'],
+      formats: ['html', 'json', 'rss'],
       signal: ctrl.signal,
       onResult: (r) => setTests((t) => ({ ...t, results: { ...t.results, [`${r.id}:${r.format}`]: r } })),
     });
@@ -81,10 +81,11 @@ export default function SourcesTab({ folder, sort, onToast }) {
     working.forEach((id) => { enabled[id] = true; });
     const jsonOk = results.some((r) => r.ok && r.format === 'json');
     const rssOk = results.some((r) => r.ok && r.format === 'rss');
+    const htmlOk = results.some((r) => r.ok && r.format === 'html');
     set({
       order: [...working, ...settings.order.filter((id) => !working.includes(id))],
       enabled,
-      formats: jsonOk || rssOk ? { json: jsonOk, plain: jsonOk, rss: rssOk } : settings.formats,
+      formats: jsonOk || rssOk || htmlOk ? { html: htmlOk, json: jsonOk, plain: jsonOk, rss: rssOk } : settings.formats,
     });
   };
 
@@ -169,12 +170,13 @@ export default function SourcesTab({ folder, sort, onToast }) {
         <h3>Data formats</h3>
         <p className="dbg-dim">Tried in this order for each request, each through the sources above.</p>
         {[
+          ['html', 'Reddit pages', 'Reads posts and replies out of the pages you see on reddit.com. Needs the Reddit tab. Since Reddit closed .json and RSS in 2026, the only format that still works.'],
           ['json', 'JSON with raw_json=1', 'Full data: scores, reply counts, threads.'],
           ['plain', 'Plain JSON feed', 'Same data without raw_json, e.g. /r/all/hot.json?limit=25.'],
-          ['rss', 'RSS feed', 'Titles, authors, text and links; no scores, and replies come as a flat list.'],
+          ['rss', 'RSS feed', 'Titles, authors, text and links; no scores, and replies come as a flat list. Reddit ended RSS on November 13, 2026.'],
         ].map(([key, label, help]) => (
           <label key={key} className="dbg-check">
-            <input type="checkbox" checked={settings.formats[key]} onChange={(e) => set({ formats: { ...settings.formats, [key]: e.target.checked } })} />
+            <input type="checkbox" checked={!!settings.formats[key]} onChange={(e) => set({ formats: { ...settings.formats, [key]: e.target.checked } })} />
             <span><strong>{label}</strong> <span className="dbg-dim">{help}</span></span>
           </label>
         ))}

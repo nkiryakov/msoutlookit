@@ -27,9 +27,9 @@ export const DEFAULT_SETTINGS = {
   },
   customProxy: '',
   rememberWorking: true,
-  // Data formats, tried in this order: JSON with raw_json=1, the plain JSON
-  // feed, then the RSS feed.
-  formats: { json: true, plain: true, rss: true },
+  // Data formats, tried in this order: Reddit's own pages (through the Reddit tab), JSON with
+  // raw_json=1, the plain JSON feed, then the RSS feed. Reddit ended RSS on November 13, 2026.
+  formats: { html: true, json: true, plain: true, rss: false },
   offline: false,
   postLimit: 25,
   commentLimit: 200,

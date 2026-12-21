@@ -3,6 +3,7 @@ import { samplePosts, sampleComments } from './sampleData.js';
 import { getSettings } from './settings.js';
 import { addAttempt, endGroup, startGroup } from './debugLog.js';
 import { NetError, parseJson, parseXml, requestThroughSources, strategyLabel, strategyPlan } from './net.js';
+import { htmlCount, parseHtml, readHtmlListing, readHtmlMore, readHtmlThread, validateHtmlListing, validateHtmlThread } from './html.js';
 
 export const REDDIT = 'https://www.reddit.com';
 
@@ -27,6 +28,22 @@ export function rssUrl(subreddit, sort, { after, limit } = {}) {
   if (sort === 'top') params.set('t', 'day');
   if (after) params.set('after', after);
   return `${REDDIT}/r/${encodeURIComponent(subreddit || HOME)}/${sort}/.rss?${params}`;
+}
+
+// Reddit's own listing page, e.g. https://www.reddit.com/r/all/hot/?limit=25. The Reddit tab fetches it
+// from whichever Reddit site it is on. On www.reddit.com the next page is a /svc/shreddit/... fragment,
+// which arrives here as the `after` cursor itself.
+export function htmlListingUrl(subreddit, sort, { after, limit } = {}) {
+  if (after && after.startsWith('/svc/')) return `${REDDIT}${after}`;
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (sort === 'top') params.set('t', 'day');
+  if (after) params.set('after', after);
+  return `${REDDIT}/r/${encodeURIComponent(subreddit || HOME)}/${sort}/?${params}`;
+}
+
+export function htmlThreadUrl(post, { limit, depth, sort }) {
+  const params = new URLSearchParams({ limit: String(limit), depth: String(depth), sort });
+  return `${REDDIT}/r/${post.subreddit}/comments/${post.id}/?${params}`;
 }
 
 export function commentsUrl(post, { limit, depth, sort, raw = true, format = 'json' }) {
@@ -119,6 +136,12 @@ export function readListing(d, raw) {
   return { posts, after: d.data.after || null, count: posts.length };
 }
 
+export function readHtmlPosts(doc) {
+  const { posts, after } = readHtmlListing(doc);
+  const emails = posts.map(toEmail);
+  return { posts: emails, after, count: emails.length };
+}
+
 // Returns { posts, after, format, via, error }. format is 'json', 'plain' or
 // 'rss' for live data, or 'sample' when Reddit couldn't be reached and the
 // bundled sample posts are shown instead. Loading a later page (`after`)
@@ -127,6 +150,10 @@ export async function fetchPosts(subreddit, sort = 'hot', after = null, { signal
   const s = getSettings();
   const limit = s.postLimit;
   const plans = [];
+  // Reddit's own pages come first: since 2026 they are the only format Reddit still serves (through the Reddit tab).
+  if (s.formats.html) {
+    plans.push({ format: 'html', url: htmlListingUrl(subreddit, sort, { after, limit }), parse: parseHtml, validate: validateHtmlListing, read: readHtmlPosts });
+  }
   if (s.formats.json) {
     plans.push({ format: 'json', url: listingUrl(subreddit, sort, { after, limit }), parse: parseJson, validate: validateListing, read: (d) => readListing(d, true) });
   }
@@ -154,7 +181,19 @@ export function readThread(d, raw) {
   return { nodes, count: countComments(nodes) };
 }
 
-// Returns { nodes, format, via, flat }. Nodes are comments with nested
+// From a thread page: the replies, plus the post's full text when the listing didn't have it
+// (old.reddit.com listings leave it out).
+export function readHtmlComments(doc, post, url) {
+  const { nodes, post: full } = readHtmlThread(doc, post, url);
+  let postPatch = null;
+  if (full && full.selftext_html && !post.bodyHtml) {
+    const email = toEmail({ ...full, id: post.id });
+    postPatch = { bodyHtml: email.bodyHtml, preview: email.preview };
+  }
+  return { nodes, count: htmlCount(nodes), postPatch };
+}
+
+// Returns { nodes, format, via, flat, postPatch }. Nodes are comments with nested
 // replies, plus "more" placeholders for replies Reddit left out.
 export async function fetchComments(post, { signal, sort } = {}) {
   if (post.offline) {
@@ -164,6 +203,10 @@ export async function fetchComments(post, { signal, sort } = {}) {
   const s = getSettings();
   const opts = { limit: s.commentLimit, depth: s.commentDepth, sort: sort || s.commentSort };
   const plans = [];
+  if (s.formats.html) {
+    const url = htmlThreadUrl(post, opts);
+    plans.push({ format: 'html', url, parse: parseHtml, validate: validateHtmlThread, read: (doc) => readHtmlComments(doc, post, url) });
+  }
   if (s.formats.json) {
     plans.push({ format: 'json', url: commentsUrl(post, opts), parse: parseJson, validate: validateThread, read: (d) => readThread(d, true) });
   }
@@ -173,7 +216,19 @@ export async function fetchComments(post, { signal, sort } = {}) {
   if (s.formats.rss) {
     plans.push({ format: 'rss', url: commentsUrl(post, { ...opts, format: 'rss' }), parse: parseXml, validate: validateFeed, read: readCommentFeed });
   }
-  return runPlans(plans, { purpose: 'comments', label: `Replies · ${post.title.slice(0, 60)}`, signal });
+  const result = await runPlans(plans, { purpose: 'comments', label: `Replies · ${post.title.slice(0, 60)}`, signal });
+  // www.reddit.com can leave a thread's comments to load after the page: fetch that fragment right away
+  // rather than showing an empty conversation with a "Load more replies" button.
+  const lazy = result.format === 'html' && result.count === 0 && result.nodes.find((n) => n.type === 'more' && n.htmlUrl?.includes('/svc/'));
+  if (lazy) {
+    try {
+      const nodes = await fetchContinueThread(post, lazy, { signal, sort });
+      return { ...result, nodes, count: countComments(nodes) };
+    } catch (err) {
+      if (err.type === 'aborted') throw err;
+    }
+  }
+  return result;
 }
 
 function jsonPlans(urlFor, validate, read) {
@@ -226,6 +281,20 @@ export function fetchMoreChildren(post, more, { signal, sort } = {}) {
 // Expands a "continue this thread" placeholder by loading the parent
 // comment's own page, which starts a fresh depth budget.
 export async function fetchContinueThread(post, more, { signal, sort } = {}) {
+  if (more.htmlUrl) {
+    const plan = {
+      format: 'html',
+      url: more.htmlUrl,
+      parse: parseHtml,
+      validate: validateHtmlThread,
+      read: (doc) => {
+        const nodes = readHtmlMore(doc, post, more);
+        return { nodes, count: htmlCount(nodes) };
+      },
+    };
+    const result = await runPlans([plan], { purpose: 'more', label: more.label || 'Continue this thread', signal });
+    return result.nodes;
+  }
   const s = getSettings();
   const commentId = more.parentName.replace(/^t1_/, '');
   const urlFor = (raw) => {

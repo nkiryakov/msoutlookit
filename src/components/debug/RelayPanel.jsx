@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { bookmarkletHref, openRedditTab, pingRelay, useRelay } from '../../relay.js';
+import { RELAY_VERSION, bookmarkletHref, openRedditTab, pingRelay, useRelay } from '../../relay.js';
 import { Pill } from './util.jsx';
 
 const STATUS = {
@@ -49,12 +49,16 @@ export default function RelayPanel({ onToast }) {
         {relay.status === 'connected' && <span> to {relay.host}. </span>}
         {relay.status === 'connected' && <button type="button" className="link-btn" onClick={test}>Test</button>}
         {ping && <span className="dbg-dim"> {ping}</span>}
+        {relay.status === 'connected' && relay.version < RELAY_VERSION && (
+          <span className="dbg-error"> This bookmark is an older version. Drag the new one below to your bookmarks bar, replacing the old one, and click it in the Reddit tab again.</span>
+        )}
         {relay.status === 'none' && !relay.error && <span className="dbg-dim"> Nothing is fetching through a Reddit tab yet.</span>}
         {relay.error && relay.status !== 'connected' && <span className="dbg-error"> {relay.error}</span>}
       </p>
       <p className="dbg-dim">
         Reddit refuses requests from other sites, but not from a Reddit tab you're logged in to. The bookmarklet turns
-        that tab into a relay: it asks Reddit from reddit.com itself, with your login, and passes the answer to this page.
+        that tab into a relay: it loads Reddit's pages from reddit.com itself, with your login, and passes them to this page,
+        which reads the posts and replies out of them.
       </p>
       <ol className="dbg-steps">
         <li>
@@ -72,7 +76,7 @@ export default function RelayPanel({ onToast }) {
           to your bookmarks bar, or <button type="button" className="link-btn" onClick={copy}>copy it</button> and paste it as the address of a new bookmark.
         </li>
         <li>
-          Open <strong>old.reddit.com</strong> in a tab where you're logged in. <button type="button" className="link-btn" onClick={open}>Open it from here</button>
+          Open <strong>old.reddit.com</strong> or <strong>www.reddit.com</strong> in a tab where you're logged in. <button type="button" className="link-btn" onClick={open}>Open it from here</button>
         </li>
         <li>
           Click the bookmark in that tab. It opens this app in a new tab, connected to it. If you opened Reddit from the link above, it
