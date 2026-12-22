@@ -95,6 +95,8 @@ function newPost(el) {
     selftext: md ? md.textContent.trim() : '',
     url: self ? undefined : href,
     is_self: self,
+    // The feed can leave a text post's body out; it arrives with the thread page.
+    body_unknown: self && !md,
     domain: el.getAttribute('domain') || (self ? '' : hostOf(href)),
     post_hint: type === 'image' ? 'image' : undefined,
     score: num(el.getAttribute('score')),
@@ -132,6 +134,8 @@ function oldPost(thing) {
     selftext: md ? md.textContent.trim() : '',
     url,
     is_self: self,
+    // old.reddit.com listings usually leave a text post's body out; it arrives with the thread page.
+    body_unknown: self && !md,
     domain: self ? '' : thing.getAttribute('data-domain') || hostOf(url),
     score: num(thing.getAttribute('data-score')),
     num_comments: num(thing.getAttribute('data-comments-count')),

@@ -161,7 +161,13 @@ export default function ReadingPane({
         {imageVisible && <img className="rp-image" src={post.url} alt="" />}
 
         <div className="rp-body">
-          {post.bodyHtml ? <Html html={post.bodyHtml} /> : !post.url && <p className="muted">(This message has no text.)</p>}
+          {post.bodyHtml ? (
+            <Html html={post.bodyHtml} />
+          ) : post.bodyUnknown && thread.status !== 'error' ? (
+            <p className="muted">Downloading message…</p>
+          ) : (
+            !post.url && <p className="muted">(This message has no text.)</p>
+          )}
         </div>
 
         <div className="rp-footer">

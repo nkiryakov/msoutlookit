@@ -188,7 +188,10 @@ export function readHtmlComments(doc, post, url) {
   let postPatch = null;
   if (full && full.selftext_html && !post.bodyHtml) {
     const email = toEmail({ ...full, id: post.id });
-    postPatch = { bodyHtml: email.bodyHtml, preview: email.preview };
+    postPatch = { bodyHtml: email.bodyHtml, preview: email.preview, bodyUnknown: false };
+  } else if (full && post.bodyUnknown) {
+    // The thread page has the post and it really has no text.
+    postPatch = { bodyUnknown: false, preview: '' };
   }
   return { nodes, count: htmlCount(nodes), postPatch };
 }
@@ -529,6 +532,17 @@ function stripHtml(html) {
 
 const IMAGE_RE = /\.(jpe?g|png|gif|webp)(\?.*)?$/i;
 
+// The grey line under the subject. A text post whose body the listing page left out (old.reddit.com
+// does this) says so, instead of claiming the message is empty; opening it fills in the real text.
+function previewText(p) {
+  if (p.selftext) return stripHtml(p.selftext_html || p.selftext);
+  if (p.body_unknown) {
+    const n = p.num_comments;
+    return ['Open to read the message', n != null && `${n} ${n === 1 ? 'reply' : 'replies'}`].filter(Boolean).join(' · ');
+  }
+  return p.domain || p.url || '';
+}
+
 function toEmail(p) {
   const isImage = IMAGE_RE.test(p.url || '') || p.post_hint === 'image';
   const isSelf = p.is_self || !p.url;
@@ -538,7 +552,8 @@ function toEmail(p) {
     author: p.author || '[deleted]',
     title: p.title,
     bodyHtml: p.selftext_html || '',
-    preview: p.selftext ? stripHtml(p.selftext_html || p.selftext) : p.domain || p.url || '',
+    preview: previewText(p),
+    bodyUnknown: !!p.body_unknown && !p.selftext,
     url: isSelf ? null : p.url,
     domain: p.domain,
     isImage,
